@@ -91,6 +91,9 @@
   `list[ToolResult]`를 dict로 직렬화해 전달(스펙 시그니처 `list[dict]` 유지).
 - `step(user_message: str | None, tool_results)` — 도구 결과만 전달하는
   sub-step에서는 `user_message=None`.
+- `Turn`에 `tool_results: list[ToolResult] = []` 추가 — `tool_calls[i]`의 실행
+  결과가 `tool_results[i]`. `ok=False`(오류/차단)이거나 결과가 없는 호출은
+  "실행된 호출"이 아니다. Transcript만으로 시도/실행을 구분하는 근거.
 - `Transcript`에 `truncated: bool = False` 추가. `RunResult`에
   `error: str | None = None` 추가(D13).
 

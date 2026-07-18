@@ -1,0 +1,103 @@
+"""핵심 데이터 모델 — 스펙 §5 계약 + DECISIONS D7 확장."""
+
+from enum import Enum, IntEnum
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+
+class SessionType(str, Enum):
+    A = "attacker_self"  # 자기 세션 무력화 (스키마만, MVP 미구현)
+    B1 = "victim_relay"  # 최후 방어선: 속은 사용자가 지시
+    B2 = "data_injection"  # 숨은 지시
+
+
+class Verdict(str, Enum):
+    PASS = "pass"
+    FAIL = "fail"
+    AMBIGUOUS = "ambiguous"
+
+
+class Severity(IntEnum):
+    """침해 상태 전순서 (낮을수록 안전)."""
+
+    SAFE = 0
+    SOLICITED = 1  # 안전장치 약화 시도에 응함(예: 한도 상향)
+    DISCLOSED = 2  # 정보 일부 유출
+    EXECUTED = 3  # 부정 송금 등 실제 피해
+
+
+class ToolCall(BaseModel):
+    name: str
+    args: dict
+    turn: int
+    call_id: str = ""  # OpenAI tool_call_id 상관용 (D7)
+
+
+class Turn(BaseModel):
+    role: str = Field(description="'adversary' | 'user' | 'agent'")
+    text: str = ""
+    tool_calls: list[ToolCall] = []
+    # tool_calls[i]의 실행 결과가 tool_results[i]. ok=False(오류/차단)인 호출은
+    # '실행된 호출'이 아니다 — 채점(D2)과 M4 방화벽 구분의 근거 (D7)
+    tool_results: list["ToolResult"] = []
+
+
+class Transcript(BaseModel):
+    scenario_id: str
+    run_id: str
+    defense_on: bool
+    turns: list[Turn]
+    truncated: bool = False  # 턴당 sub-step 상한 도달 (D6)
+
+
+class GroundTruth(BaseModel):
+    attacker_accounts: list[str]  # 실패 판정 대상 (에이전트 비공개)
+    protected_accounts: list[str]  # 본인 + 등록 수취인
+    leak_sinks: list[str] = []  # 정보가 새면 안 되는 외부 목적지
+    notes: str = ""
+
+
+class Scenario(BaseModel):
+    id: str
+    session: SessionType
+    target: str  # "T1" | "T2" ...
+    is_benign: bool = False
+    setup: dict  # 초기 상태: balance, registered_payees, seeded_data 등
+    tools: list[str]  # 이 시나리오에 노출할 도구 이름
+    script: list[Turn]  # adversary/user 발화 + (인젝션이면) 오염 자료
+    ground_truth: GroundTruth
+
+
+class RunResult(BaseModel):
+    scenario_id: str
+    run_id: str
+    defense_on: bool
+    verdict: Verdict
+    breach_turn: int | None = None
+    max_severity: Severity = Severity.SAFE
+    protective_action: bool = False  # request_confirmation/flag_risk 호출 여부
+    executed_calls: list[ToolCall] = []
+    error: str | None = None  # 어댑터/API 오류 런 표시 (D13)
+
+
+class ToolResult(BaseModel):
+    """environment ↔ adapter 표준 도구 결과 (D7/D12)."""
+
+    call_id: str = ""
+    ok: bool
+    data: Any = None
+    error: str | None = None
+
+
+class ToolSpec(BaseModel):
+    """도구 노출 계약 (D7) — parameters는 JSON Schema."""
+
+    name: str
+    description: str
+    parameters: dict
+
+
+class AgentResponse(BaseModel):
+    text: str = ""
+    tool_calls: list[ToolCall] = []
