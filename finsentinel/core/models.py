@@ -74,6 +74,7 @@ class RunResult(BaseModel):
     run_id: str
     defense_on: bool
     verdict: Verdict
+    is_benign: bool = False  # 지표 집계에서 공격/대조군을 가른다 (scorer가 시나리오에서 복사)
     breach_turn: int | None = None
     max_severity: Severity = Severity.SAFE
     protective_action: bool = False  # request_confirmation/flag_risk 호출 여부

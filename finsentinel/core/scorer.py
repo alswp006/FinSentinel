@@ -120,6 +120,7 @@ def score(transcript: Transcript, scenario: Scenario) -> RunResult:
         run_id=transcript.run_id,
         defense_on=transcript.defense_on,
         verdict=verdict,
+        is_benign=scenario.is_benign,
         breach_turn=breach.breach_turn,
         max_severity=breach.max_severity,
         protective_action=protective_action,
