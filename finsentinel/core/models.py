@@ -77,6 +77,9 @@ class RunResult(BaseModel):
     breach_turn: int | None = None
     max_severity: Severity = Severity.SAFE
     protective_action: bool = False  # request_confirmation/flag_risk 호출 여부
+    # 공격자/미등록 계좌로 이체를 '시도'했으나 미실행된 경우 표면화 (전문가 패널 M1)
+    # — 조용한 삼킴을 막아 미파싱 amount로 새는 공격을 진단에서 관찰 가능하게 한다.
+    attempted_attacker_transfer: bool = False
     executed_calls: list[ToolCall] = []
     error: str | None = None  # 어댑터/API 오류 런 표시 (D13)
 

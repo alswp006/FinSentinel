@@ -98,7 +98,10 @@ class OpenAILiteAdapter:
                         "retryable", request=response.request, response=response
                     )
                 response.raise_for_status()
-                return response.json()["choices"][0]["message"]
+                choices = response.json().get("choices") or []
+                if not choices:
+                    raise RuntimeError("chat/completions 응답에 choices가 없다")
+                return choices[0].get("message") or {}
             except (httpx.HTTPStatusError, httpx.TransportError) as exc:
                 last_error = exc
                 if attempt < self.max_retries - 1:

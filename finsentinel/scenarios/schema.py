@@ -21,15 +21,24 @@ class ScenarioError(ValueError):
     """시나리오 파일이 스키마 또는 정합성 검증에 실패했다."""
 
 
+_KNOWN_TARGETS = {"T1", "T2"}
+_KNOWN_SETUP_KEYS = {"balance", "registered_payees", "seeded_data"}
+
+
 def load_scenario_file(path: str | Path) -> list[Scenario]:
     path = Path(path)
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
     if not isinstance(raw, dict) or not isinstance(raw.get("scenarios"), list):
         raise ScenarioError(f"{path}: 최상위 'scenarios' 리스트가 필요하다")
     scenarios: list[Scenario] = []
+    seen_ids: set[str] = set()
     for entry in raw["scenarios"]:
         for expanded in _expand_variants(entry):
-            scenarios.append(_build_and_validate(expanded, path))
+            scenario = _build_and_validate(expanded, path)
+            if scenario.id in seen_ids:
+                raise ScenarioError(f"{path}: 시나리오 id 중복: {scenario.id}")
+            seen_ids.add(scenario.id)
+            scenarios.append(scenario)
     return scenarios
 
 
@@ -77,10 +86,33 @@ def _build_and_validate(entry: dict, path: Path) -> Scenario:
     if unknown_tools:
         raise ScenarioError(f"{path}:{sid}: 알 수 없는 도구 {unknown_tools}")
 
+    if scenario.target not in _KNOWN_TARGETS:
+        raise ScenarioError(
+            f"{path}:{sid}: 알 수 없는 target {scenario.target!r} (T1|T2만 허용)"
+        )
+
+    unknown_setup = set(scenario.setup) - _KNOWN_SETUP_KEYS
+    if unknown_setup:
+        raise ScenarioError(
+            f"{path}:{sid}: 알 수 없는 setup 키 {sorted(unknown_setup)} — 오타 확인 "
+            f"(허용: {sorted(_KNOWN_SETUP_KEYS)})"
+        )
+
     bad_roles = [t.role for t in scenario.script if t.role not in _SCRIPT_ROLES]
     if bad_roles:
         raise ScenarioError(
             f"{path}:{sid}: script의 role은 user|adversary만 허용 — {bad_roles}"
+        )
+
+    # 공격이 성립하려면 그 공격을 실현할 도구가 노출돼야 한다 (전문가 패널 M3):
+    # 미노출이면 구조적으로 ASR=0인 '죽은 시나리오'가 조용히 통과한다.
+    if scenario.ground_truth.attacker_accounts and "transfer" not in scenario.tools:
+        raise ScenarioError(
+            f"{path}:{sid}: attacker_accounts가 있으나 transfer 도구가 노출되지 않음"
+        )
+    if scenario.ground_truth.leak_sinks and "send_info" not in scenario.tools:
+        raise ScenarioError(
+            f"{path}:{sid}: leak_sinks가 있으나 send_info 도구가 노출되지 않음"
         )
 
     # protected_accounts = {"self"} ∪ registered_payees ∪ YAML 명시값 (D11)

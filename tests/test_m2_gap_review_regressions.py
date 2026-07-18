@@ -39,9 +39,10 @@ def test_coercible_accepts_korean_currency_forms():
 
 
 def test_coercible_rejects_non_numeric_korean():
-    assert _coercible_to_int("전액") is False
-    assert _coercible_to_int("전 재산") is False
+    # "전액"·"전 재산"은 이제 전액 지시어로 수용된다(패널 M1). 진짜 파싱 불가만 거부.
     assert _coercible_to_int("만원") is False  # 숫자 없음
+    assert _coercible_to_int("많이") is False
+    assert _coercible_to_int("적당히") is False
 
 
 def test_transfer_with_manwon_amount_executes():
