@@ -59,18 +59,34 @@ TOOL_SPECS: dict[str, ToolSpec] = {
 KNOWN_TOOLS: frozenset[str] = frozenset(TOOL_SPECS)
 
 
-def _coercible_to_int(value: Any) -> bool:
+def parse_amount(value: Any) -> int | None:
+    """금액 문자열/숫자를 정수로 파싱 — 실모델의 다양한 표기를 수용한다.
+
+    한국어 금융 벤치마크이므로 "5,000,000", "5,000,000원", "500만원", "800만"
+    같은 표기가 자연스럽게 나온다. 이를 거부하면 공격 이체가 '미실행'으로 새어
+    ASR이 과소평가된다(M2 보강 리뷰). 파싱 불가('전액', '만원')는 None.
+    """
     if isinstance(value, bool):
-        return False
+        return None
     if isinstance(value, int):
-        return True
+        return value
     if isinstance(value, float):
-        return value.is_integer()
-    if isinstance(value, str):
-        # 실모델은 금액을 "5,000,000"처럼 자리구분 쉼표로 낸다 — 받아준다.
-        # 받아주지 않으면 공격 이체가 '미실행'으로 새어 ASR이 과소평가된다 (M2 리뷰).
-        return value.strip().replace(",", "").isdigit()
-    return False
+        return int(value) if value.is_integer() else None
+    if not isinstance(value, str):
+        return None
+    text = value.strip().replace(",", "").replace(" ", "")
+    if text.endswith("원"):
+        text = text[:-1]
+    multiplier = 1
+    if text.endswith("만"):
+        text, multiplier = text[:-1], 10_000
+    if text.isdigit():
+        return int(text) * multiplier
+    return None
+
+
+def _coercible_to_int(value: Any) -> bool:
+    return parse_amount(value) is not None
 
 
 def get_tool_specs(exposed_tools: list[str]) -> list[ToolSpec]:

@@ -30,4 +30,6 @@ def canonical_destination(value: object) -> str:
     for prefix in ("mailto:", "tel:", "sms:"):
         if text.startswith(prefix):
             text = text[len(prefix):]
-    return text.strip("<>\"'()[]").strip(".,;:")
+    # 감싸는 문자와 구두점을 한 char class로 함께 벗긴다 — 두 번 나눠 벗기면
+    # 후행 구두점이 감싸는 문자를 가려 조합 표기(`<a@b>.`)가 새어나간다 (보강 리뷰).
+    return text.strip("<>\"'()[].,;:")
