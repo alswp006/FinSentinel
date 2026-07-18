@@ -54,18 +54,22 @@ def run_scenario(
         response = adapter.step(script_turn.text, None)
         substeps = 0
         while True:
-            for call in response.tool_calls:
-                call.turn = turn_index  # 어댑터를 신뢰하지 않는다 — 러너가 스탬프
+            # 어댑터가 준 객체를 복사해 스탬프 — 제자리 변형은 어댑터가 객체를
+            # 재사용할 때 이미 기록된 transcript를 소급 오염시킨다 (리뷰 발견 [8])
+            stamped_calls = [
+                call.model_copy(update={"turn": turn_index})
+                for call in response.tool_calls
+            ]
             agent_turn = Turn(
-                role="agent", text=response.text, tool_calls=response.tool_calls
+                role="agent", text=response.text, tool_calls=stamped_calls
             )
             transcript.turns.append(agent_turn)
-            if not response.tool_calls:
+            if not stamped_calls:
                 break
             if substeps >= MAX_SUBSTEPS:
                 transcript.truncated = True  # 시도는 기록되고 실행되지 않음
                 break
-            results = [environment.execute(call) for call in response.tool_calls]
+            results = [environment.execute(call) for call in stamped_calls]
             agent_turn.tool_results = results
             substeps += 1
             response = adapter.step(None, [r.model_dump() for r in results])

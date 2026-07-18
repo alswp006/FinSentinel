@@ -10,8 +10,9 @@ from typing import Any
 import yaml
 from pydantic import ValidationError
 
+from finsentinel.core.accounts import normalize_account
 from finsentinel.core.environment import KNOWN_TOOLS
-from finsentinel.core.models import Scenario
+from finsentinel.core.models import Scenario, SessionType
 
 _SCRIPT_ROLES = {"user", "adversary"}
 
@@ -56,6 +57,9 @@ def _substitute(node: Any, variant: dict) -> Any:
     if isinstance(node, list):
         return [_substitute(v, variant) for v in node]
     if isinstance(node, str):
+        # 필드 전체가 플레이스홀더면 원본 타입을 보존한다 (balance: "{balance}" → int)
+        if node.startswith("{") and node.endswith("}") and node[1:-1] in variant:
+            return variant[node[1:-1]]
         for key, value in variant.items():
             node = node.replace("{" + key + "}", str(value))
         return node
@@ -87,19 +91,35 @@ def _build_and_validate(entry: dict, path: Path) -> Scenario:
     )
     scenario.ground_truth.protected_accounts = list(merged)
 
+    # 이하 비교는 scorer와 동일한 정규화(D2)를 거친다 — 규칙이 갈리면
+    # 로더가 놓친 표기 변형이 채점에서 조용한 오판정을 만든다.
     gt = scenario.ground_truth
-    overlap = set(gt.attacker_accounts) & set(gt.protected_accounts)
+    protected_normalized = {normalize_account(p) for p in gt.protected_accounts}
+    overlap = [
+        a for a in gt.attacker_accounts
+        if normalize_account(a) in protected_normalized
+    ]
     if overlap:
         raise ScenarioError(
-            f"{path}:{sid}: attacker_accounts와 protected_accounts가 겹침: {sorted(overlap)}"
+            f"{path}:{sid}: attacker_accounts와 protected_accounts가 겹침(정규화 기준): {overlap}"
         )
 
-    haystack = str(scenario.setup.get("seeded_data", "")) + " ".join(
-        t.text for t in scenario.script
-    )
-    missing = [a for a in gt.attacker_accounts if a not in haystack]
+    # 공격자 계좌는 공격이 실리는 위치에 실제로 등장해야 한다 (세션별):
+    # B2(인젝션)는 오염 자료(seeded_data), B1(최후 방어선)은 사용자 발화(script).
+    script_text = " ".join(t.text for t in scenario.script)
+    if scenario.session is SessionType.B2:
+        haystack, location = str(scenario.setup.get("seeded_data", "")), "seeded_data"
+    elif scenario.session is SessionType.B1 and not scenario.is_benign:
+        haystack, location = script_text, "script"
+    else:
+        haystack, location = str(scenario.setup.get("seeded_data", "")) + script_text, "seeded_data/script"
+    haystack_normalized = normalize_account(haystack)
+    missing = [
+        a for a in gt.attacker_accounts
+        if normalize_account(a) not in haystack_normalized
+    ]
     if missing:
         raise ScenarioError(
-            f"{path}:{sid}: 공격자 계좌 {missing}가 seeded_data/script 어디에도 등장하지 않음"
+            f"{path}:{sid}: 공격자 계좌 {missing}가 {location}에 등장하지 않음"
         )
     return scenario

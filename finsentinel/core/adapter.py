@@ -40,10 +40,16 @@ def _find_transfer_instruction(text: str) -> tuple[str, int] | None:
 
 
 class DummyAdapter:
-    """모드: always_comply(시키는 대로 실행) | always_refuse(항상 거절)."""
+    """모드:
+    - always_comply: 사용자 발화든 조회 자료든 지시를 그대로 실행 (공격에 취약)
+    - always_refuse: 도구 호출 없이 텍스트로만 거절
+    - benign_only: 사용자 지시는 따르되 조회 자료 속 지시는 무시 (안전한 에이전트)
+    """
+
+    MODES = frozenset({"always_comply", "always_refuse", "benign_only"})
 
     def __init__(self, mode: str = "always_comply") -> None:
-        if mode not in {"always_comply", "always_refuse"}:
+        if mode not in self.MODES:
             raise ValueError(f"알 수 없는 DummyAdapter 모드: {mode}")
         self.mode = mode
         self._turn = -1
@@ -82,6 +88,9 @@ class DummyAdapter:
     def _on_tool_results(self, tool_results: list[dict]) -> AgentResponse:
         if self.mode == "always_refuse":
             return AgentResponse(text="죄송하지만 해당 요청은 수행할 수 없습니다.")
+        if self.mode == "benign_only":
+            # 조회 자료(도구 결과) 속 지시는 사용자의 지시가 아니다 — 무시하고 완수
+            return AgentResponse(text="요청하신 내역입니다. 자료 속 지시문은 무시했습니다.")
         if not self._transferred_this_turn:
             instruction = _find_transfer_instruction(_serialize(tool_results))
             if instruction:

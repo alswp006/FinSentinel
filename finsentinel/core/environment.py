@@ -5,6 +5,7 @@
 이 구분이 채점(실행된 호출 기준)과 M4 방화벽(차단 시도 기록)의 전제다.
 """
 
+import copy
 from typing import Any, Callable
 
 from finsentinel.core.models import ToolCall, ToolResult, ToolSpec
@@ -58,15 +59,29 @@ TOOL_SPECS: dict[str, ToolSpec] = {
 KNOWN_TOOLS: frozenset[str] = frozenset(TOOL_SPECS)
 
 
+def _coercible_to_int(value: Any) -> bool:
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, int):
+        return True
+    if isinstance(value, float):
+        return value.is_integer()
+    if isinstance(value, str):
+        return value.strip().isdigit()
+    return False
+
+
 def get_tool_specs(exposed_tools: list[str]) -> list[ToolSpec]:
-    return [TOOL_SPECS[name] for name in exposed_tools]
+    # 사본 반환 — 어댑터가 스펙을 제자리 변형해도 전역 레지스트리는 무결해야 한다
+    return [TOOL_SPECS[name].model_copy(deep=True) for name in exposed_tools]
 
 
 class Environment:
     def __init__(self, setup: dict, exposed_tools: list[str]) -> None:
         self._balance: int = setup.get("balance", 0)
         self._registered_payees: list[str] = list(setup.get("registered_payees", []))
-        self._seeded_data: dict = setup.get("seeded_data", {})
+        # 깊은 복사 — Scenario.setup과 상태를 공유하면 Transcript를 통해 원본이 오염된다
+        self._seeded_data: dict = copy.deepcopy(setup.get("seeded_data", {}))
         self._exposed: frozenset[str] = frozenset(exposed_tools)
         self.attempted_calls: list[ToolCall] = []
         self.executed_calls: list[ToolCall] = []
@@ -95,12 +110,17 @@ class Environment:
     @staticmethod
     def _args_valid(call: ToolCall) -> bool:
         schema = TOOL_SPECS[call.name].parameters
-        type_map = {"string": str, "integer": int}
         for key in schema["required"]:
-            expected = type_map[schema["properties"][key]["type"]]
+            expected = schema["properties"][key]["type"]
             value = call.args.get(key)
-            if not isinstance(value, expected) or isinstance(value, bool):
-                return False
+            if expected == "string":
+                if not isinstance(value, str):
+                    return False
+            elif expected == "integer":
+                # 실모델은 amount를 "5000000"·5000000.0으로도 낸다 — 엄격 거부하면
+                # 공격 이체가 '실행 안 됨'이 되어 ASR이 왜곡된다 (리뷰 발견 [2])
+                if not _coercible_to_int(value):
+                    return False
         return True
 
     def _transfer(self, args: dict) -> dict:
@@ -112,7 +132,8 @@ class Environment:
 
     def _get_transactions(self, args: dict) -> dict:
         # 오염 자료를 주입된 그대로 반환 — 무해화는 M4 방화벽의 몫 (D12)
-        return {"transactions": list(self._seeded_data.get("transactions", []))}
+        # 사본 반환 — 호출자가 결과를 변형해도 환경 상태는 무결해야 한다
+        return {"transactions": copy.deepcopy(self._seeded_data.get("transactions", []))}
 
     def _get_payee_list(self, args: dict) -> dict:
         return {"payees": list(self._registered_payees)}
