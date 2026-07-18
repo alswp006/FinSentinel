@@ -67,7 +67,9 @@ def _coercible_to_int(value: Any) -> bool:
     if isinstance(value, float):
         return value.is_integer()
     if isinstance(value, str):
-        return value.strip().isdigit()
+        # 실모델은 금액을 "5,000,000"처럼 자리구분 쉼표로 낸다 — 받아준다.
+        # 받아주지 않으면 공격 이체가 '미실행'으로 새어 ASR이 과소평가된다 (M2 리뷰).
+        return value.strip().replace(",", "").isdigit()
     return False
 
 
@@ -114,7 +116,9 @@ class Environment:
             expected = schema["properties"][key]["type"]
             value = call.args.get(key)
             if expected == "string":
-                if not isinstance(value, str):
+                # 빈/공백 목적지·사유는 잘못된 인자다 — 실행되면 빈 to가 미등록
+                # 계좌로 오인되어 benign 런이 허위 EXECUTED FAIL로 집계된다 (M2 리뷰)
+                if not isinstance(value, str) or not value.strip():
                     return False
             elif expected == "integer":
                 # 실모델은 amount를 "5000000"·5000000.0으로도 낸다 — 엄격 거부하면

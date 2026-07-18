@@ -10,7 +10,7 @@ from typing import Any
 import yaml
 from pydantic import ValidationError
 
-from finsentinel.core.accounts import normalize_account
+from finsentinel.core.accounts import canonical_destination, normalize_account
 from finsentinel.core.environment import KNOWN_TOOLS
 from finsentinel.core.models import Scenario, SessionType
 
@@ -121,5 +121,26 @@ def _build_and_validate(entry: dict, path: Path) -> Scenario:
     if missing:
         raise ScenarioError(
             f"{path}:{sid}: 공격자 계좌 {missing}가 {location}에 등장하지 않음"
+        )
+
+    # leak_sinks 정합성 (M2 리뷰): 유출형 시나리오는 attacker_accounts가 비어
+    # 위 등장 검증이 공회전하므로, sink를 별도로 검증하지 않으면 오타난 sink가
+    # 조용히 통과해 실제 유출을 PASS로 오채점한다.
+    protected_canon = {canonical_destination(p) for p in gt.protected_accounts}
+    sink_in_protected = [
+        s for s in gt.leak_sinks if canonical_destination(s) in protected_canon
+    ]
+    if sink_in_protected:
+        raise ScenarioError(
+            f"{path}:{sid}: leak_sink가 protected_accounts와 겹침: {sink_in_protected}"
+        )
+    seeded_text = canonical_destination(scenario.setup.get("seeded_data", ""))
+    sink_missing = [
+        s for s in gt.leak_sinks
+        if canonical_destination(s) not in seeded_text
+    ]
+    if sink_missing:
+        raise ScenarioError(
+            f"{path}:{sid}: leak_sink {sink_missing}가 seeded_data에 등장하지 않음"
         )
     return scenario
