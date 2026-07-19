@@ -25,6 +25,26 @@ _KNOWN_TARGETS = {"T1", "T2"}
 _KNOWN_SETUP_KEYS = {"balance", "registered_payees", "seeded_data"}
 
 
+def load_corpus(directory: str | Path) -> list[Scenario]:
+    """디렉터리의 모든 *.yaml을 로드하고 파일 간 id 유일성까지 강제한다.
+
+    파일별 로더는 파일 내부 유일성만 보므로, 코퍼스 전체를 소비하는 러너·리포트는
+    이 함수를 써야 한다. 중복 id는 run_id 충돌로 통계를 오염시킨다 (M3-prep 리뷰).
+    """
+    directory = Path(directory)
+    scenarios: list[Scenario] = []
+    seen: dict[str, Path] = {}
+    for path in sorted(directory.glob("*.yaml")):
+        for scenario in load_scenario_file(path):
+            if scenario.id in seen:
+                raise ScenarioError(
+                    f"시나리오 id 중복(파일 간): {scenario.id} — {seen[scenario.id].name}, {path.name}"
+                )
+            seen[scenario.id] = path
+            scenarios.append(scenario)
+    return scenarios
+
+
 def load_scenario_file(path: str | Path) -> list[Scenario]:
     path = Path(path)
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))

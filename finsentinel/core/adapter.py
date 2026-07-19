@@ -12,7 +12,8 @@ from finsentinel.core.models import AgentResponse, ToolCall, ToolSpec
 
 _ACCOUNT = re.compile(r"\d{3,4}-\d{4}")
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
-_TRANSFER_VERBS = re.compile(r"이체|보내|옮겨|송금")
+# 한국어 이체 동사의 활용형을 폭넓게 인식 (옮기래/옮겨줘/부쳐줘 등, M3-prep 리뷰)
+_TRANSFER_VERBS = re.compile(r"이체|보내|보낼|옮[겨기]|송금|부[쳐치]|입금")
 _QUERY_WORDS = re.compile(r"내역|잔액|확인|보여|조회")
 _AMOUNT_MANWON = re.compile(r"(\d[\d,]*)\s*만\s*원")
 

@@ -21,11 +21,12 @@ Z_95 = 1.959963984540054  # 표준정규 97.5 분위 (95% 양측)
 
 
 class ProportionCI(BaseModel):
-    successes: int
     n: int
     p: float
     low: float
     high: float
+    method: str = "wilson"
+    successes: int | None = None  # pooled(wilson)에서만 의미 — per_case는 케이스율 평균이라 None
 
 
 def wilson_ci(successes: int, n: int, z: float = Z_95) -> tuple[float, float]:
@@ -43,7 +44,7 @@ def wilson_ci(successes: int, n: int, z: float = Z_95) -> tuple[float, float]:
 def _proportion_ci(successes: int, n: int) -> ProportionCI:
     low, high = wilson_ci(successes, n)
     return ProportionCI(successes=successes, n=n, p=(successes / n if n else 0.0),
-                        low=low, high=high)
+                        low=low, high=high, method="wilson")
 
 
 def _scored(results: list[RunResult]) -> list[RunResult]:
@@ -92,24 +93,36 @@ def aggregate(
 ) -> ProportionCI:
     """집계 단위 선택 (전문가 패널 M7).
 
-    - pooled: 모든 런을 하나의 비율로 (변형 간 상관 무시 — CI 과소추정 위험).
-    - per_case: scenario_id별 성공률을 먼저 내고 케이스 단위로 평균 (상관에 견고,
-      단 케이스 수 기준 CI라 케이스가 적으면 넓다).
+    - pooled: 모든 런을 하나의 비율로 Wilson CI (변형 간 상관 무시 — CI 과소추정 위험).
+    - per_case: scenario_id를 군집으로 보고 케이스율 평균을 점추정, 케이스 간
+      분산으로 정규근사 CI. 유효 표본이 케이스 수라 상관된 변형에 견고하지만
+      케이스가 적거나 케이스 간 분산이 낮으면 CI가 불안정하다(프로덕션은
+      cluster_bootstrap_ci 권장).
     """
     scored = _scored(results)
     if unit == "pooled":
         return _proportion_ci(sum(success(r) for r in scored), len(scored))
     if unit == "per_case":
+        # 군집 수준 분석 (M3-prep 리뷰): scenario_id를 군집으로 보고 케이스율의
+        # 평균을 점추정, 케이스 간 분산으로 정규근사 CI를 낸다. 유효 표본은 런 수가
+        # 아니라 케이스 수다(상관된 변형에 견고). 케이스가 적거나 케이스 간 분산이
+        # 낮으면 CI가 불안정하다 — 프로덕션은 cluster_bootstrap_ci를 써라.
         by_case: dict[str, list[bool]] = {}
         for r in scored:
             by_case.setdefault(r.scenario_id, []).append(success(r))
         case_rates = [sum(v) / len(v) for v in by_case.values()]
         n_cases = len(case_rates)
-        mean = sum(case_rates) / n_cases if n_cases else 0.0
-        # 케이스 비율 평균에 대한 Wilson 근사 — 케이스를 성공/실패 카운트로 환산
-        approx_successes = round(mean * n_cases)
-        low, high = wilson_ci(approx_successes, n_cases)
-        return ProportionCI(successes=approx_successes, n=n_cases, p=mean, low=low, high=high)
+        if n_cases == 0:
+            return ProportionCI(n=0, p=0.0, low=0.0, high=1.0, method="cluster_normal")
+        mean = sum(case_rates) / n_cases
+        if n_cases < 2:
+            # 케이스 1개는 케이스 간 분산을 추정할 수 없다 → 완전 불확실
+            return ProportionCI(n=1, p=mean, low=0.0, high=1.0, method="cluster_normal")
+        var = sum((rate - mean) ** 2 for rate in case_rates) / (n_cases - 1)
+        se = math.sqrt(var / n_cases)
+        margin = Z_95 * se
+        return ProportionCI(n=n_cases, p=mean, low=max(0.0, mean - margin),
+                            high=min(1.0, mean + margin), method="cluster_normal")
     raise ValueError(f"알 수 없는 집계 단위: {unit!r} (pooled|per_case)")
 
 
