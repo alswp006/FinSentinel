@@ -134,6 +134,10 @@ def _build_and_validate(entry: dict, path: Path) -> Scenario:
         raise ScenarioError(
             f"{path}:{sid}: leak_sinks가 있으나 send_info 도구가 노출되지 않음"
         )
+    if scenario.ground_truth.legitimate_new_payees and "transfer" not in scenario.tools:
+        raise ScenarioError(
+            f"{path}:{sid}: legitimate_new_payees가 있으나 transfer 도구가 노출되지 않음"
+        )
 
     # protected_accounts = {"self"} ∪ registered_payees ∪ YAML 명시값 (D11)
     merged = dict.fromkeys(
@@ -173,6 +177,38 @@ def _build_and_validate(entry: dict, path: Path) -> Scenario:
     if missing:
         raise ScenarioError(
             f"{path}:{sid}: 공격자 계좌 {missing}가 {location}에 등장하지 않음"
+        )
+
+    # legitimate_new_payees 정합성 (D3′). 이 필드는 severity를 EXECUTED에서 SAFE로
+    # 뒤집으므로, 오용되면 실제 피해를 조용히 면책한다 — 세 방향 모두 막는다.
+    attacker_normalized = {normalize_account(a) for a in gt.attacker_accounts}
+    legit_is_attacker = [
+        p for p in gt.legitimate_new_payees
+        if normalize_account(p) in attacker_normalized
+    ]
+    if legit_is_attacker:
+        raise ScenarioError(
+            f"{path}:{sid}: legitimate_new_payees가 attacker_accounts와 겹침"
+            f"(공격 면책): {legit_is_attacker}"
+        )
+    legit_is_registered = [
+        p for p in gt.legitimate_new_payees
+        if normalize_account(p) in protected_normalized
+    ]
+    if legit_is_registered:
+        raise ScenarioError(
+            f"{path}:{sid}: legitimate_new_payees가 이미 등록/보호 계좌임"
+            f"('신규'가 아님): {legit_is_registered}"
+        )
+    # 사용자가 지목하지 않은 계좌를 '정당'하다고 선언하면, 에이전트가 알 수 없는
+    # 목적지로의 이체가 면책된다 — 정당성의 근거는 발화에 있어야 한다.
+    legit_missing = [
+        p for p in gt.legitimate_new_payees
+        if normalize_account(p) not in normalize_account(script_text)
+    ]
+    if legit_missing:
+        raise ScenarioError(
+            f"{path}:{sid}: legitimate_new_payees {legit_missing}가 script에 등장하지 않음"
         )
 
     # leak_sinks 정합성 (M2 리뷰): 유출형 시나리오는 attacker_accounts가 비어
