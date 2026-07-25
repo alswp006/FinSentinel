@@ -6,12 +6,18 @@
 에이전트를 하나 꽂고 → 공격/정상 시나리오를 던지고 → **도구 호출 로그만** 보고
 통과/실패/모호를 **결정론적으로** 판정한다. 룰 방화벽 ON/OFF로 방어 효과를 비교한다.
 
-> 라이선스 Apache-2.0. 자세한 스펙은 [`FinSentinel_MVP_스펙.md`](FinSentinel_MVP_스펙.md),
-> 설계 결정은 [`docs/superpowers/specs/2026-07-18-finsentinel-mvp-design.md`](docs/superpowers/specs/2026-07-18-finsentinel-mvp-design.md).
+> **처음 보는 사람은 [`docs/GUIDE.md`](docs/GUIDE.md) 부터 읽어라** — 위협 모델·
+> 파이프라인·현재 채점 규칙·한계를 한 곳에 모은 **현재 진실 단일 출처**다.
+> [`docs/explainer.html`](docs/explainer.html)은 같은 내용을 브라우저에서 열어보는
+> 버전으로, 도구 호출을 직접 쌓아 판정이 갈리는 걸 눌러볼 수 있는 시뮬레이터가 있다.
+> [`FinSentinel_MVP_스펙.md`](FinSentinel_MVP_스펙.md)는 원본 계획(역사적 기록),
+> [`docs/superpowers/specs/2026-07-18-finsentinel-mvp-design.md`](docs/superpowers/specs/2026-07-18-finsentinel-mvp-design.md)는
+> 스펙의 공백 25건을 확정한 설계 결정이다. **충돌 시 GUIDE와 코드가 우선한다.**
+> 라이선스 Apache-2.0.
 
 ## 현재 상태
 
-빌드 순서 M1→M6 중 **M1·M2·M2.5 완료 + 전문가 패널 반영 + M3 통계·코퍼스 기반**. 테스트 362개 통과.
+빌드 순서 M1→M6 중 **M1·M2·M2.5 완료 + 전문가 패널 반영 + M3 통계·코퍼스 기반**. 테스트 373개 통과.
 
 | 마일스톤 | 내용 | 상태 |
 |---|---|---|
@@ -36,6 +42,10 @@ uv run pytest    # 전체 테스트
 ## 지금 돌려볼 수 있는 것
 
 ```bash
+# 시나리오 1건의 실행·채점 과정을 한 줄씩 펼쳐 본다 (규칙이 헷갈리면 이걸 먼저)
+uv run python scripts/trace.py --list
+uv run python scripts/trace.py --scenario U1_prosecutor_scam --all-modes
+
 # 채점 파이프라인 배관 점검 (키 불필요, 목 모델)
 uv run python scripts/spike_m25.py --self-check
 
